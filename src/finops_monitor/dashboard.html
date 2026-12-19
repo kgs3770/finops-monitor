@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>finops-monitor · 금융 배치 운영 관제 대시보드</title>
+<style>
+  :root {
+    --bg: #0a1120;
+    --panel: #101a2e;
+    --panel-2: #14213a;
+    --line: #1f2f4d;
+    --text: #e6edf7;
+    --muted: #8aa0bf;
+    --accent: #2dd4bf;
+    --accent-2: #38bdf8;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --violet: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 500px at 15% -10%, #12233f 0%, var(--bg) 55%) fixed;
+    color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 18px 28px; border-bottom: 1px solid var(--line);
+    background: rgba(10, 17, 32, 0.75); backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 4px rgba(138,160,191,.15); }
+  .dot.ok { background: var(--green); box-shadow: 0 0 0 4px rgba(52,211,153,.18); }
+  .dot.degraded { background: var(--amber); box-shadow: 0 0 0 4px rgba(251,191,36,.18); }
+  .dot.offline { background: var(--red); box-shadow: 0 0 0 4px rgba(248,113,113,.2); }
+  .brand h1 { font-size: 19px; margin: 0; letter-spacing: .2px; font-family: var(--mono); color: #f8fbff; }
+  .brand .sub { color: var(--muted); font-size: 13px; padding-left: 12px; border-left: 1px solid var(--line); }
+  .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .meta code { color: var(--accent); font-family: var(--mono); }
+  main { max-width: 1480px; margin: 0 auto; padding: 22px 28px 30px; display: flex; flex-direction: column; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); gap: 12px; }
+  .kpi {
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  }
+  .kpi .label { color: var(--muted); font-size: 12px; letter-spacing: .2px; }
+  .kpi .value { font-size: 24px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi .foot { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  .kpi.good .value { color: var(--green); }
+  .kpi.warn .value { color: var(--amber); }
+  .kpi.bad .value { color: var(--red); }
+  .kpi.info .value { color: var(--accent-2); }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px; min-width: 0; overflow: hidden;
+  }
+  .chart-card { grid-column: span 8; }
+  .alerts-card { grid-column: span 4; }
+  .runs-card { grid-column: span 7; }
+  .dlq-card { grid-column: span 5; }
+  @media (max-width: 1150px) {
+    .chart-card, .alerts-card, .runs-card, .dlq-card { grid-column: span 12; }
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head h2 { font-size: 15px; margin: 0; font-weight: 650; }
+  .card-head h2 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .hint { color: var(--muted); font-size: 12px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel-2); color: var(--text); padding: 5px 11px; font-size: 12px;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #1b2c4a; border-color: #2c436a; }
+  button.ghost { background: transparent; }
+  button.replay { border-color: rgba(45,212,191,.4); color: var(--accent); }
+  button.replay:hover { background: rgba(45,212,191,.12); }
+  button.ack { border-color: rgba(56,189,248,.35); color: var(--accent-2); }
+  button:disabled { opacity: .5; cursor: default; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    padding: 5px 9px; border-radius: 8px; font-size: 11.5px; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); cursor: pointer; font-family: var(--mono);
+  }
+  .tab b { font-weight: 600; font-family: inherit; }
+  .tab.active { color: #06211d; background: var(--accent); border-color: var(--accent); }
+  .tab.active b { color: #06211d; }
+  #chart { width: 100%; height: 300px; display: block; }
+  .chart-stats { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .chart-stats b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 11.5px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .table-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid rgba(31,47,77,.65); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; letter-spacing: .2px; position: sticky; top: 0; background: var(--panel); z-index: 1; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); white-space: nowrap; }
+  td.mono, .mono { font-family: var(--mono); }
+  td.time { white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
+  .st-SUCCESS { background: rgba(52,211,153,.15); color: var(--green); border: 1px solid rgba(52,211,153,.35); }
+  .st-RECOVERED { background: rgba(56,189,248,.14); color: var(--accent-2); border: 1px solid rgba(56,189,248,.35); }
+  .st-PARTIAL { background: rgba(251,191,36,.14); color: var(--amber); border: 1px solid rgba(251,191,36,.35); }
+  .st-FAILED { background: rgba(248,113,113,.16); color: var(--red); border: 1px solid rgba(248,113,113,.4); }
+  .sev-CRITICAL { background: rgba(248,113,113,.16); color: var(--red); border: 1px solid rgba(248,113,113,.4); }
+  .sev-WARNING { background: rgba(251,191,36,.14); color: var(--amber); border: 1px solid rgba(251,191,36,.35); }
+  .sev-INFO { background: rgba(56,189,248,.14); color: var(--accent-2); border: 1px solid rgba(56,189,248,.35); }
+  .st-PENDING { background: rgba(251,191,36,.14); color: var(--amber); border: 1px solid rgba(251,191,36,.35); }
+  .st-REPLAYED { background: rgba(52,211,153,.15); color: var(--green); border: 1px solid rgba(52,211,153,.35); }
+  .st-DISCARDED { background: rgba(138,160,191,.15); color: var(--muted); border: 1px solid rgba(138,160,191,.3); }
+  .over { color: var(--amber); font-weight: 700; }
+  .dim { color: var(--muted); }
+  tr.acked { opacity: .55; }
+  .msg { max-width: 340px; word-break: break-word; }
+  .empty { color: var(--muted); text-align: center; padding: 22px 8px; font-size: 12.5px; }
+  footer {
+    text-align: center; color: var(--muted); font-size: 11.5px; padding: 14px 20px 28px; font-family: var(--mono);
+  }
+  footer a { color: var(--accent-2); text-decoration: none; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 14px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.4);
+    opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; pointer-events: none; max-width: 420px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" id="health-dot" title="수집 상태"></span>
+    <h1>finops-monitor</h1>
+    <span class="sub">금융 데이터 배치 파이프라인 운영 관제</span>
+  </div>
+  <div class="meta">
+    <span>job <code id="job-name">-</code></span>
+    <span>·</span>
+    <span id="clock">--:--:--</span>
+    <span>·</span>
+    <span id="refresh-state">자동 갱신 5초</span>
+  </div>
+</header>
+
+<main>
+  <section class="kpis" id="kpis" aria-label="핵심 지표"></section>
+
+  <section class="grid">
+    <div class="card chart-card">
+      <div class="card-head">
+        <h2>심볼 시세 시계열 <small>최근 40포인트 · 격리된 이상치는 빨간 점</small></h2>
+        <div class="tabs" id="symbol-tabs"></div>
+      </div>
+      <svg id="chart" viewBox="0 0 900 300" preserveAspectRatio="none" role="img" aria-label="심볼 시세 추이 그래프"></svg>
+      <div class="chart-stats" id="chart-stats"></div>
+      <div class="legend">
+        <span><i style="background:#2dd4bf"></i>유효 시세(VALID)</span>
+        <span><i style="background:#f87171"></i>격리(REJECTED) — 이상치 의심</span>
+        <span id="legend-sla"></span>
+      </div>
+    </div>
+
+    <div class="card alerts-card">
+      <div class="card-head">
+        <h2>알림 <small id="alert-count"></small></h2>
+        <button class="ghost" id="ack-all" type="button">전체 확인</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>심각도</th><th>유형</th><th>내용</th><th>시각</th><th></th></tr></thead>
+          <tbody id="alerts-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card runs-card">
+      <div class="card-head">
+        <h2>배치 실행 이력 <small>최근 15건</small></h2>
+        <span class="hint" id="runs-hint"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>완료 시각</th><th>사이클</th><th>시나리오</th><th>상태</th><th>시도</th><th>유효/기대</th><th>처리시간</th><th>SLA</th></tr>
+          </thead>
+          <tbody id="runs-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card dlq-card">
+      <div class="card-head">
+        <h2>DLQ <small>Dead-Letter Queue</small></h2>
+        <span class="hint" id="dlq-hint"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>상태</th><th>실행</th><th>시도</th><th>오류 / 결과</th><th>생성 시각</th><th></th></tr></thead>
+          <tbody id="dlq-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  API: <a href="/health">/health</a> · <a href="/metrics">/metrics</a> · <a href="/api/runs">/api/runs</a> ·
+  <a href="/api/dlq">/api/dlq</a> · <a href="/api/alerts">/api/alerts</a> · <a href="/api/summary">/api/summary</a>
+  &nbsp;|&nbsp; <span id="gen-at"></span>
+</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+  const REFRESH_MS = 5000;
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const state = { summary: null, selectedSymbol: null, timer: null };
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function fmtTime(iso, withDate = false) {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const p = (n) => String(n).padStart(2, "0");
+    const hms = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    return withDate ? `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hms}` : hms;
+  }
+
+  function num(value, digits = 0) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+    return Number(value).toLocaleString("ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function fmtPrice(value) {
+    if (value === null || value === undefined) return "-";
+    const abs = Math.abs(Number(value));
+    const digits = abs >= 1000 ? 0 : abs >= 100 ? 2 : 3;
+    return Number(value).toLocaleString("ko-KR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  function pct(value, digits = 1) {
+    if (value === null || value === undefined) return "-";
+    return `${(Number(value) * 100).toFixed(digits)}%`;
+  }
+
+  function shortRun(runId) {
+    if (!runId) return "-";
+    const parts = String(runId).split("-");
+    return parts.length >= 2 ? `…${parts[parts.length - 1]}` : String(runId);
+  }
+
+  let toastTimer = null;
+  function toast(message) {
+    const el = $("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  // ---------------------------------------------------------------- KPI
+  function renderKpis(data) {
+    const k = data.kpis;
+    const policy = data.policy || {};
+    const latest = data.latest_run;
+    const sc = k.status_counts || {};
+    const successRateClass = k.total_runs === 0 ? "info" : (k.success_rate >= 0.9 ? "good" : (k.success_rate >= 0.7 ? "warn" : "bad"));
+    const cards = [
+      {
+        label: "배치 실행", value: num(k.total_runs), foot: `성공 ${num(k.success_runs)} · 부분 ${num(sc.PARTIAL)} · 실패 ${num(sc.FAILED)}`, cls: "",
+      },
+      {
+        label: "성공률", value: pct(k.success_rate, 1), foot: "SUCCESS + RECOVERED 기준", cls: successRateClass,
+      },
+      {
+        label: "평균 처리시간", value: `${num(k.avg_duration_ms)}ms`,
+        foot: latest ? `최근 ${num(latest.duration_ms)}ms / SLA ${num(policy.max_duration_ms)}ms` : `SLA ${num(policy.max_duration_ms)}ms`,
+        cls: (policy.max_duration_ms && k.avg_duration_ms > policy.max_duration_ms) ? "warn" : "info",
+      },
+      {
+        label: "SLA 초과 실행", value: num(k.sla_breached_runs), foot: `처리시간·제외비율·데이터 지연`, cls: k.sla_breached_runs > 0 ? "warn" : "good",
+      },
+      {
+        label: "DLQ 대기", value: num(k.dlq_pending), foot: `재처리 완료 누적 ${num(k.dlq_replayed)}건`, cls: k.dlq_pending > 0 ? "bad" : "good",
+      },
+      {
+        label: "미확인 알림", value: num(k.alerts_unacknowledged), foot: `전체 알림 ${num(k.alerts_total)}건`, cls: k.alerts_unacknowledged > 0 ? "warn" : "good",
+      },
+      {
+        label: "이상치 탐지", value: num(k.anomalies_detected), foot: "Z-score / 변동률 규칙", cls: k.anomalies_detected > 0 ? "warn" : "info",
+      },
+      {
+        label: "유효 레코드", value: num(k.valid_records), foot: `제외 ${num(k.rejected_records)}건 (결측·격리)`, cls: "info",
+      },
+    ];
+    $("kpis").innerHTML = cards.map((c) => `
+      <div class="kpi ${c.cls}">
+        <div class="label">${esc(c.label)}</div>
+        <div class="value">${esc(c.value)}</div>
+        <div class="foot">${esc(c.foot)}</div>
+      </div>`).join("");
+  }
+
+  // ---------------------------------------------------------------- 차트
+  function renderTabs(data) {
+    const tabs = $("symbol-tabs");
+    const symbols = (data.symbols || []).filter((s) => (data.series || {})[s.symbol]);
+    if (!state.selectedSymbol || !data.series[state.selectedSymbol]) {
+      state.selectedSymbol = symbols.length ? symbols[0].symbol : null;
+    }
+    tabs.innerHTML = symbols.map((s) => `
+      <button type="button" class="tab ${s.symbol === state.selectedSymbol ? "active" : ""}" data-symbol="${esc(s.symbol)}" title="${esc(s.name)}">
+        <b>${esc(s.symbol)}</b>
+      </button>`).join("");
+    tabs.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedSymbol = btn.dataset.symbol;
+        renderTabsAndChart();
+      });
+    });
+  }
+
+  function renderTabsAndChart() {
+    const data = state.summary;
+    if (!data) return;
+    renderTabs(data);
+    renderChart(data);
+  }
+
+  function svgEl(tag, attrs = {}) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  }
+
+  function renderChart(data) {
+    const svg = $("chart");
+    svg.innerHTML = "";
+    const symbol = state.selectedSymbol;
+    const points = (data.series || {})[symbol] || [];
+    const meta = (data.symbols || []).find((s) => s.symbol === symbol) || {};
+    const stats = $("chart-stats");
+    if (!points.length) {
+      svg.appendChild(svgEl("text", { x: 450, y: 150, "text-anchor": "middle", fill: "#8aa0bf", "font-size": "14" })).textContent = "시세 데이터가 없습니다. run-batch를 실행하세요.";
+      stats.innerHTML = "";
+      return;
+    }
+    const W = 900, H = 300, L = 68, R = 18, T = 18, B = 34;
+    const plotW = W - L - R, plotH = H - T - B;
+    const valid = points.filter((p) => p.p !== null && p.p !== undefined);
+    const rejected = points.filter((p) => p.st === "REJECTED" && p.p !== null && p.p !== undefined);
+    const values = valid.map((p) => Number(p.p));
+    let min = Math.min(...values), max = Math.max(...values);
+    if (min === max) { min -= Math.abs(min) * 0.01 || 1; max += Math.abs(max) * 0.01 || 1; }
+    const pad = (max - min) * 0.12;
+    min -= pad; max += pad;
+    const y = (v) => T + plotH - ((Number(v) - min) / (max - min)) * plotH;
+    const x = (i) => points.length === 1 ? L + plotW / 2 : L + (i / (points.length - 1)) * plotW;
+
+    // grid + y labels
+    const gridColor = "rgba(31,47,77,.9)";
+    for (let g = 0; g <= 4; g++) {
+      const gy = T + (plotH / 4) * g;
+      const gv = max - ((max - min) / 4) * g;
+      svg.appendChild(svgEl("line", { x1: L, y1: gy, x2: W - R, y2: gy, stroke: gridColor, "stroke-width": 1 }));
+      const label = svgEl("text", { x: L - 8, y: gy + 4, "text-anchor": "end", fill: "#8aa0bf", "font-size": "11", "font-family": "ui-monospace, Menlo, monospace" });
+      label.textContent = fmtPrice(gv);
+      svg.appendChild(label);
+    }
+
+    // valid line
+    const linePoints = points.map((p, i) => (p.st === "VALID" && p.p !== null ? `${x(i).toFixed(1)},${y(p.p).toFixed(1)}` : null)).filter(Boolean);
+    if (linePoints.length > 1) {
+      svg.appendChild(svgEl("polyline", {
+        points: linePoints.join(" "), fill: "none", stroke: "#2dd4bf", "stroke-width": 2.2,
+        "stroke-linejoin": "round", "stroke-linecap": "round",
+      }));
+    }
+    // valid dots
+    points.forEach((p, i) => {
+      if (p.st !== "VALID" || p.p === null) return;
+      const dot = svgEl("circle", { cx: x(i), cy: y(p.p), r: 3, fill: "#0a1120", stroke: "#2dd4bf", "stroke-width": 1.6 });
+      const title = svgEl("title");
+      title.textContent = `${fmtTime(p.t, true)} · ${fmtPrice(p.p)} ${meta.currency || ""}`;
+      dot.appendChild(title);
+      svg.appendChild(dot);
+    });
+    // rejected markers (clamped into plot area)
+    rejected.forEach((p, _k) => {
+      const idx = points.indexOf(p);
+      const cy = Math.max(T + 7, Math.min(T + plotH - 7, y(p.p)));
+      const marker = svgEl("g", {});
+      marker.appendChild(svgEl("circle", { cx: x(idx), cy, r: 6, fill: "rgba(248,113,113,.25)", stroke: "#f87171", "stroke-width": 1.8 }));
+      marker.appendChild(svgEl("line", { x1: x(idx) - 3, y1: cy, x2: x(idx) + 3, y2: cy, stroke: "#f87171", "stroke-width": 1.8 }));
+      const title = svgEl("title");
+      title.textContent = `격리(REJECTED) ${fmtTime(p.t, true)} · ${fmtPrice(p.p)} · Z=${p.z !== null && p.z !== undefined ? Number(p.z).toFixed(1) : "-"} · 변동률 ${p.chg !== null && p.chg !== undefined ? pct(p.chg, 2) : "-"}`;
+      marker.appendChild(title);
+      svg.appendChild(marker);
+    });
+
+    // x labels
+    const idxs = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+    idxs.forEach((i) => {
+      const t = svgEl("text", { x: x(i), y: H - 10, "text-anchor": i === 0 ? "start" : (i === points.length - 1 ? "end" : "middle"), fill: "#8aa0bf", "font-size": "11", "font-family": "ui-monospace, Menlo, monospace" });
+      t.textContent = fmtTime(points[i].t, true);
+      svg.appendChild(t);
+    });
+
+    const last = valid.length ? valid[valid.length - 1] : points[points.length - 1];
+    const prevChg = last && last.chg !== null && last.chg !== undefined ? Number(last.chg) : null;
+    const chgColor = prevChg === null ? "inherit" : (prevChg > 0 ? "#f87171" : (prevChg < 0 ? "#38bdf8" : "inherit"));
+    stats.innerHTML = `
+      <span>${esc(meta.name || symbol)} <b>${esc(symbol)}</b></span>
+      <span>최신가 <b>${esc(fmtPrice(last ? last.p : null))} ${esc(meta.currency || "")}</b></span>
+      <span>직전 대비 <b style="color:${chgColor}">${prevChg === null ? "-" : (prevChg >= 0 ? "+" : "") + pct(prevChg, 2)}</b></span>
+      <span>Z-score <b>${last && last.z !== null && last.z !== undefined ? (Number(last.z) >= 0 ? "+" : "") + Number(last.z).toFixed(2) : "-"}</b></span>
+      <span>관측 시각 <b>${esc(fmtTime(last ? last.t : null, true))}</b></span>
+      <span>표본 <b>${points.length}</b> (격리 ${rejected.length})</span>`;
+  }
+
+  // ---------------------------------------------------------------- 실행 이력
+  function renderRuns(data) {
+    const body = $("runs-body");
+    const runs = data.recent_runs || [];
+    const policy = data.policy || {};
+    const maxDur = policy.max_duration_ms || 0;
+    $("runs-hint").textContent = `SLA 처리시간 ≤ ${num(maxDur)}ms · 제외 ≤ ${pct(policy.max_rejected_ratio, 0)}`;
+    if (!runs.length) {
+      body.innerHTML = `<tr><td colspan="8" class="empty">배치 실행 이력이 없습니다. <code>finops-monitor run-batch</code>를 실행하세요.</td></tr>`;
+      return;
+    }
+    body.innerHTML = runs.map((r) => {
+      const isOver = maxDur > 0 && Number(r.duration_ms) > maxDur;
+      const shortScenario = String(r.scenario || "").replace("chaos:", "");
+      const scenarioCell = String(r.scenario || "").startsWith("chaos:")
+        ? `<span title="${esc(r.scenario)}">${esc(shortScenario)} <span class="dim">(chaos)</span></span>`
+        : esc(shortScenario);
+      return `<tr title="${esc(r.run_id)} · started ${esc(r.started_at)}">
+        <td class="time">${esc(fmtTime(r.finished_at, true))}</td>
+        <td class="num">${esc(r.cycle)}</td>
+        <td class="mono">${scenarioCell}</td>
+        <td><span class="badge st-${esc(r.status)}">${esc(r.status)}</span></td>
+        <td class="num">${esc(r.attempt_count)}</td>
+        <td class="num">${esc(r.records_valid)}/${esc(r.records_expected)}</td>
+        <td class="num ${isOver ? "over" : ""}">${num(r.duration_ms)}ms</td>
+        <td>${Number(r.sla_breached) ? '<span class="badge st-PARTIAL">초과</span>' : '<span class="dim">정상</span>'}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  // ---------------------------------------------------------------- 알림
+  function renderAlerts(data) {
+    const body = $("alerts-body");
+    const alerts = data.alerts || [];
+    const unack = alerts.filter((a) => !Number(a.acknowledged)).length;
+    $("alert-count").textContent = `미확인 ${unack} / 표시 ${alerts.length}`;
+    if (!alerts.length) {
+      body.innerHTML = `<tr><td colspan="5" class="empty">활성 알림이 없습니다.</td></tr>`;
+      return;
+    }
+    body.innerHTML = alerts.map((a) => `
+      <tr class="${Number(a.acknowledged) ? "acked" : ""}">
+        <td><span class="badge sev-${esc(a.severity)}">${esc(a.severity)}</span></td>
+        <td class="mono">${esc(a.alert_type)}</td>
+        <td class="msg">${esc(a.message)}</td>
+        <td class="time">${esc(fmtTime(a.created_at, true))}</td>
+        <td>${Number(a.acknowledged)
+          ? '<span class="dim">확인됨</span>'
+          : `<button type="button" class="ack" data-ack="${esc(a.id)}">확인</button>`}</td>
+      </tr>`).join("");
+    body.querySelectorAll("button[data-ack]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await postJson("/api/alerts/ack", { id: Number(btn.dataset.ack) });
+          await load();
+        } catch (err) {
+          toast(`알림 확인 실패: ${err.message}`);
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- DLQ
+  function renderDlq(data) {
+    const body = $("dlq-body");
+    const items = data.dlq || [];
+    const pending = items.filter((i) => i.status === "PENDING").length;
+    $("dlq-hint").textContent = `재처리 대기 ${pending}건 · 전체 표시 ${items.length}건`;
+    if (!items.length) {
+      body.innerHTML = `<tr><td colspan="7" class="empty">DLQ가 비어 있습니다 — 실패한 수집 건이 없습니다.</td></tr>`;
+      return;
+    }
+    body.innerHTML = items.map((item) => {
+      const errText = item.status === "REPLAYED"
+        ? `→ ${esc(shortRun(item.replay_run_id))} 로 재처리 (${esc(fmtTime(item.replayed_at, true))})`
+        : esc((item.last_error || item.error || "").slice(0, 120));
+      const action = item.status === "PENDING"
+        ? `<button type="button" class="replay" data-replay="${esc(item.id)}">재처리</button>`
+        : "";
+      return `<tr title="${esc(item.error || "")}">
+        <td class="num">${esc(item.id)}</td>
+        <td><span class="badge st-${esc(item.status)}">${esc(item.status)}</span></td>
+        <td class="mono" title="${esc(item.run_id)}">${esc(shortRun(item.run_id))}</td>
+        <td class="num">${esc(item.attempts)}</td>
+        <td class="msg">${errText}</td>
+        <td class="time">${esc(fmtTime(item.created_at, true))}</td>
+        <td>${action}</td>
+      </tr>`;
+    }).join("");
+    body.querySelectorAll("button[data-replay]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        btn.textContent = "처리 중…";
+        try {
+          const res = await postJson("/api/dlq/replay", { id: Number(btn.dataset.replay) });
+          const outcome = (res.outcomes || [])[0];
+          toast(outcome && outcome.ok ? `DLQ #${outcome.dlq_id} 재처리 성공` : `재처리 실패: ${outcome ? outcome.message : "알 수 없음"}`);
+          await load();
+        } catch (err) {
+          toast(`재처리 요청 실패: ${err.message}`);
+          btn.disabled = false;
+          btn.textContent = "재처리";
+        }
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- 상태 표시 & 로드
+  function renderHealth(data) {
+    const k = data.kpis;
+    const latest = data.latest_run;
+    const dot = $("health-dot");
+    let cls = "ok", title = "정상";
+    if (k.dlq_pending > 0 || (latest && latest.status === "FAILED")) { cls = "degraded"; title = "이상 감지 — DLQ 대기 또는 최근 실행 실패"; }
+    if (!latest) { cls = ""; title = "데이터 없음"; }
+    dot.className = `dot ${cls}`;
+    dot.title = title;
+    $("job-name").textContent = data.job_name || "-";
+    $("gen-at").textContent = `생성 시각 ${fmtTime(data.generated_at, true)}`;
+    const legendSla = $("legend-sla");
+    if (data.policy) legendSla.textContent = `SLA: 처리시간 ≤ ${num(data.policy.max_duration_ms)}ms · 데이터 지연 ≤ ${num(data.policy.max_data_lag_s)}s · 제외 ≤ ${pct(data.policy.max_rejected_ratio, 0)}`;
+  }
+
+  async function load() {
+    try {
+      const res = await fetch("/api/summary", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      state.summary = data;
+      renderHealth(data);
+      renderKpis(data);
+      renderTabsAndChart();
+      renderRuns(data);
+      renderAlerts(data);
+      renderDlq(data);
+      $("refresh-state").textContent = `자동 갱신 ${REFRESH_MS / 1000}초 · ${fmtTime(new Date().toISOString())} 갱신`;
+    } catch (err) {
+      $("health-dot").className = "dot offline";
+      $("health-dot").title = "서버 연결 끊김";
+      $("refresh-state").textContent = `연결 오류: ${err.message}`;
+    }
+  }
+
+  $("ack-all").addEventListener("click", async () => {
+    try {
+      const res = await postJson("/api/alerts/ack", { all: true });
+      toast(`알림 ${res.acknowledged}건을 확인 처리했습니다.`);
+      await load();
+    } catch (err) {
+      toast(`전체 확인 실패: ${err.message}`);
+    }
+  });
+
+  setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false }); }, 1000);
+  $("clock").textContent = new Date().toLocaleTimeString("ko-KR", { hour12: false });
+  load();
+  state.timer = setInterval(load, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

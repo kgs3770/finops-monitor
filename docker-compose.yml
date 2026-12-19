@@ -1,0 +1,33 @@
+services:
+  finops-monitor:
+    build: .
+    container_name: finops-monitor
+    ports:
+      - "8080:8080"
+    environment:
+      FINOPS_DB_URL: sqlite:////data/finops_monitor.db
+      FINOPS_JOB_NAME: market-data-eod
+    volumes:
+      - finops-data:/data
+    restart: unless-stopped
+
+  # 데모 데이터 생성용 원샷 컨테이너: docker compose --profile batch run --rm finops-batch
+  finops-batch:
+    build: .
+    profiles: ["batch"]
+    environment:
+      FINOPS_DB_URL: sqlite:////data/finops_monitor.db
+      FINOPS_JOB_NAME: market-data-eod
+    command:
+      - sh
+      - -c
+      - |
+        python -m finops_monitor run-batch --scenario normal --cycles 5 --seed 7
+        python -m finops_monitor run-batch --scenario chaos --cycles 5 --seed 7 || true
+        python -m finops_monitor replay-dlq --all
+        python -m finops_monitor check-sla
+    volumes:
+      - finops-data:/data
+
+volumes:
+  finops-data:
