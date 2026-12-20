@@ -10,6 +10,12 @@
 > Python 표준 라이브러리만으로 동작하는 **무설치 실행형(finops-monitor)** 운영 모니터링 도구입니다.
 > SQLite 기본 실행 + MySQL 8.0 운영 스키마/쿼리 계층, Prometheus `/metrics`, 실시간 웹 대시보드까지 포함합니다.
 
+## 구현 화면
+
+![finops-monitor 실시간 웹 대시보드](docs/finops_monitor_dashboard.png)
+
+*실시간 웹 대시보드 — 배치 실행 KPI, 심볼 시세 시계열, SLA 알림, 배치 실행 이력, DLQ 재처리 현황*
+
 ---
 
 ## 1. 왜 만들었나
